@@ -1,0 +1,238 @@
+{
+  "protocol": {
+    "tuning_threshold": 0.1,
+    "n_validation_starts": 200,
+    "validation_drawn_from": "train split only",
+    "selection_metric": "mean normalised score of the pure policy (probe_k=0)",
+    "n_configurations": 4,
+    "n_seeds_per_configuration": 3,
+    "n_trials_total": 12,
+    "stage": "2",
+    "grid": {
+      "total_steps": [
+        1000000.0,
+        2000000.0
+      ],
+      "entropy_coef": [
+        0.03,
+        0.06
+      ],
+      "lr": [
+        0.0003
+      ],
+      "fail_penalty": [
+        1.0
+      ]
+    }
+  },
+  "best_config": {
+    "total_steps": 2000000,
+    "entropy_coef": 0.06,
+    "lr": 0.0003,
+    "fail_penalty": 1.0
+  },
+  "all_trials": [
+    {
+      "total_steps": 1000000,
+      "entropy_coef": 0.03,
+      "lr": 0.0003,
+      "fail_penalty": 1.0,
+      "seed": 1,
+      "val_score": 0.8595293186965148,
+      "val_f_best": 7.633137846783601,
+      "val_fail_rate": 0.0,
+      "val_queries": 4.435,
+      "train_unique_queries": 16481,
+      "wall_seconds": 86.57368493080139
+    },
+    {
+      "total_steps": 1000000,
+      "entropy_coef": 0.06,
+      "lr": 0.0003,
+      "fail_penalty": 1.0,
+      "seed": 0,
+      "val_score": 0.9649555443884804,
+      "val_f_best": 8.481409148454361,
+      "val_fail_rate": 0.005,
+      "val_queries": 4.315,
+      "train_unique_queries": 17135,
+      "wall_seconds": 87.16747546195984
+    },
+    {
+      "total_steps": 1000000,
+      "entropy_coef": 0.03,
+      "lr": 0.0003,
+      "fail_penalty": 1.0,
+      "seed": 0,
+      "val_score": 0.9926940098824701,
+      "val_f_best": 8.70476010530076,
+      "val_fail_rate": 0.005,
+      "val_queries": 6.045,
+      "train_unique_queries": 16096,
+      "wall_seconds": 87.50072360038757
+    },
+    {
+      "total_steps": 1000000,
+      "entropy_coef": 0.06,
+      "lr": 0.0003,
+      "fail_penalty": 1.0,
+      "seed": 2,
+      "val_score": 0.995,
+      "val_f_best": 8.72286964234236,
+      "val_fail_rate": 0.005,
+      "val_queries": 4.93,
+      "train_unique_queries": 17149,
+      "wall_seconds": 87.79207229614258
+    },
+    {
+      "total_steps": 1000000,
+      "entropy_coef": 0.06,
+      "lr": 0.0003,
+      "fail_penalty": 1.0,
+      "seed": 1,
+      "val_score": 0.995,
+      "val_f_best": 8.721022533462431,
+      "val_fail_rate": 0.005,
+      "val_queries": 4.88,
+      "train_unique_queries": 17216,
+      "wall_seconds": 87.8995418548584
+    },
+    {
+      "total_steps": 1000000,
+      "entropy_coef": 0.03,
+      "lr": 0.0003,
+      "fail_penalty": 1.0,
+      "seed": 2,
+      "val_score": 0.8553013299359263,
+      "val_f_best": 7.600078345763161,
+      "val_fail_rate": 0.005,
+      "val_queries": 4.415,
+      "train_unique_queries": 16162,
+      "wall_seconds": 88.16914224624634
+    },
+    {
+      "total_steps": 2000000,
+      "entropy_coef": 0.06,
+      "lr": 0.0003,
+      "fail_penalty": 1.0,
+      "seed": 2,
+      "val_score": 0.99,
+      "val_f_best": 8.681710148197594,
+      "val_fail_rate": 0.01,
+      "val_queries": 7.505,
+      "train_unique_queries": 17515,
+      "wall_seconds": 141.39646220207214
+    },
+    {
+      "total_steps": 2000000,
+      "entropy_coef": 0.06,
+      "lr": 0.0003,
+      "fail_penalty": 1.0,
+      "seed": 1,
+      "val_score": 0.995,
+      "val_f_best": 8.72286964234236,
+      "val_fail_rate": 0.005,
+      "val_queries": 5.755,
+      "train_unique_queries": 18067,
+      "wall_seconds": 142.10624384880066
+    },
+    {
+      "total_steps": 2000000,
+      "entropy_coef": 0.03,
+      "lr": 0.0003,
+      "fail_penalty": 1.0,
+      "seed": 2,
+      "val_score": 0.995,
+      "val_f_best": 8.72286964234236,
+      "val_fail_rate": 0.005,
+      "val_queries": 4.895,
+      "train_unique_queries": 16457,
+      "wall_seconds": 142.46136021614075
+    },
+    {
+      "total_steps": 2000000,
+      "entropy_coef": 0.06,
+      "lr": 0.0003,
+      "fail_penalty": 1.0,
+      "seed": 0,
+      "val_score": 0.995,
+      "val_f_best": 8.72286964234236,
+      "val_fail_rate": 0.005,
+      "val_queries": 6.05,
+      "train_unique_queries": 17764,
+      "wall_seconds": 142.48273253440857
+    },
+    {
+      "total_steps": 2000000,
+      "entropy_coef": 0.03,
+      "lr": 0.0003,
+      "fail_penalty": 1.0,
+      "seed": 0,
+      "val_score": 0.995,
+      "val_f_best": 8.72286964234236,
+      "val_fail_rate": 0.005,
+      "val_queries": 4.45,
+      "train_unique_queries": 16385,
+      "wall_seconds": 142.6978497505188
+    },
+    {
+      "total_steps": 2000000,
+      "entropy_coef": 0.03,
+      "lr": 0.0003,
+      "fail_penalty": 1.0,
+      "seed": 1,
+      "val_score": 0.99,
+      "val_f_best": 8.68192652009479,
+      "val_fail_rate": 0.01,
+      "val_queries": 4.955,
+      "train_unique_queries": 16554,
+      "wall_seconds": 143.04164934158325
+    }
+  ],
+  "aggregated": [
+    {
+      "total_steps": 2000000,
+      "entropy_coef": 0.06,
+      "lr": 0.0003,
+      "fail_penalty": 1.0,
+      "val_score": 0.9933333333333333,
+      "val_score_sd": 0.0028867513459481715,
+      "val_fail": 0.006666666666666667,
+      "train_q": 17782.0,
+      "secs": 141.99514619509378
+    },
+    {
+      "total_steps": 2000000,
+      "entropy_coef": 0.03,
+      "lr": 0.0003,
+      "fail_penalty": 1.0,
+      "val_score": 0.9933333333333333,
+      "val_score_sd": 0.0028867513459481155,
+      "val_fail": 0.006666666666666667,
+      "train_q": 16465.333333333332,
+      "secs": 142.73361976941428
+    },
+    {
+      "total_steps": 1000000,
+      "entropy_coef": 0.06,
+      "lr": 0.0003,
+      "fail_penalty": 1.0,
+      "val_score": 0.9849851814628269,
+      "val_score_sd": 0.0173461745349666,
+      "val_fail": 0.005,
+      "train_q": 17166.666666666668,
+      "secs": 87.61969653765361
+    },
+    {
+      "total_steps": 1000000,
+      "entropy_coef": 0.03,
+      "lr": 0.0003,
+      "fail_penalty": 1.0,
+      "val_score": 0.9025082195049704,
+      "val_score_sd": 0.07813178970016402,
+      "val_fail": 0.0033333333333333335,
+      "train_q": 16246.333333333334,
+      "secs": 87.41451692581177
+    }
+  ]
+}

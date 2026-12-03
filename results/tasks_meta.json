@@ -1,0 +1,17 @@
+{
+  "n_pool": 2179,
+  "n_train": 1525,
+  "n_test": 654,
+  "horizon": 8,
+  "thresholds": [
+    0.01,
+    0.1,
+    0.25,
+    0.5
+  ],
+  "start_f_range": [
+    0.5,
+    1.0
+  ],
+  "split_seed": 20251202
+}

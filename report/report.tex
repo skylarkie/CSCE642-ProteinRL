@@ -1,0 +1,897 @@
+\documentclass[10pt,twocolumn]{article}
+
+\usepackage[margin=0.75in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{microtype}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=black,citecolor=black,urlcolor=blue]{hyperref}
+\usepackage{caption}
+\usepackage{enumitem}
+
+\captionsetup{font=small,labelfont=bf}
+\setlength{\columnsep}{0.28in}
+
+\input{generated/macros}
+
+\title{\vspace{-1.2em}\textbf{Reinforcement Learning for Protein Mutation Planning\\
+under Viability Constraints}\\[0.3em]
+\large A controlled study on the GB1 fitness landscape}
+
+\author{
+Yifan Zhang \quad (UIN 436002055) \quad ECEN \\
+Kimia Mirhosseini \quad (UIN 535006760) \quad ECEN \\[0.4em]
+\normalsize CSCE 642: Deep Reinforcement Learning
+}
+\date{}
+
+\begin{document}
+\maketitle
+
+\vspace{-1.5em}
+\begin{center}
+\fbox{\parbox{0.92\columnwidth}{\small
+\textbf{Video (5 min, unlisted):} \url{https://youtu.be/REPLACE_WITH_VIDEO_ID}\\
+\textbf{Code:} \url{https://github.com/REPLACE_WITH_USER/gb1-viability-rl}
+}}
+\end{center}
+\vspace{0.5em}
+
+\begin{abstract}
+\noindent
+We study protein mutation planning as a sequential decision problem in which
+every intermediate variant of a mutation trajectory must remain viable. Our
+testbed is the four-site GB1 landscape of \citet{wu2016}, whose \nMeasured{}
+experimentally measured variants we use as a lookup oracle. Because the
+landscape is fully enumerable, we can compute exactly, for every starting
+variant, threshold and horizon, the best fitness that any method could
+possibly reach --- which turns a raw fitness number into a calibrated regret
+and separates search failure from genuine inaccessibility.
+
+That exact analysis first refutes the hypothesis we set out to test. We
+proposed that viability constraints would make \emph{indirect} paths ---
+trajectories that accept a temporary loss of fitness --- \emph{necessary} for
+reaching high-fitness variants. They are not: monotonically improving viable
+paths reach the same optimum as unrestricted ones from essentially every viable
+start. What the constraint does instead is make the \emph{choice among
+improving moves} decisive: strict greedy hill climbing stalls below the
+reachable optimum from \greedyStallFrac\% of held-out starts, even though an
+improving path to the global optimum exists from almost all of them. The
+learned policy nonetheless takes indirect routes in \policyDecreaseFrac\% of
+its trajectories, because they are shorter --- so the proposal's intuition was
+right about what a good solution looks like and wrong about why.
+
+On that re-centred problem, a PPO policy trained on one set of starting
+variants reaches the global optimum from \ppoGlobalTauZeroOne\% of
+\emph{held-out} starting variants using \ppoQueriesTauZeroOne{} oracle
+measurements per design campaign. The strongest baseline we implemented,
+\bestBaselineName{}, reaches only \bestBaselineScore{} with
+\bestBaselineQueries{} measurements --- a \ppoSpeedup$\times$ gap in
+deployment-time query efficiency. The policy's training cost
+(\trainQueries{} measurements) is repaid after about eighteen campaigns. We
+also report a result that cuts against the obvious hybrid: wrapping greedy
+screening around the trained policy makes it \emph{worse}, because greedy
+selection reintroduces exactly the trap the policy had learned to avoid.
+Finally we are explicit about what the policy does \emph{not} do: it
+generalises across starting states, not across landscapes.
+\end{abstract}
+
+% ============================================================ introduction
+\section{Introduction}
+
+Protein engineering asks for sequences with high fitness --- binding affinity,
+stability, catalytic rate --- and the experiments that measure fitness are the
+expensive part. A method is useful in proportion to how few measurements it
+needs. Machine-learning approaches to sequence design are usually framed as
+\emph{one-shot proposal}: a model scores candidate sequences and the best are
+synthesised and assayed \citep{brookes2019cbas,sinai2020adalead,jain2022gflownet}.
+
+That framing hides a constraint that matters in practice. In directed
+evolution, a design is not conjured from nothing; it is reached by accumulating
+substitutions in a physical lineage \citep{romero2009}. Each intermediate must
+be a protein that actually works, because the next round of mutagenesis is
+performed \emph{on that intermediate}. A variant four substitutions away is
+only available if some viable route to it exists. The set of designs you can
+reach therefore depends on the path you take, and the problem becomes
+sequential.
+
+This project asks whether reinforcement learning helps in that setting, and
+under what conditions. We deliberately chose a domain small enough to be
+analysed exactly: the four-site GB1 landscape of \citet{wu2016}, which measures
+$\nMeasured$ of the $20^4 = 160{,}000$ possible variants at sites V39, D40, G41
+and V54. Full enumeration lets us compute the ground truth that protein design
+papers normally cannot: for every starting variant, every viability threshold
+and every horizon, the exact best fitness reachable by a viable path.
+
+\paragraph{Contributions.}
+\begin{enumerate}[leftmargin=1.2em,itemsep=0.1em,topsep=0.2em]
+\item A viability-constrained mutation-planning environment with a
+      \emph{probe}/\emph{commit} interface and exact oracle-query accounting,
+      under which RL agents and classical search are run on identical terms
+      (\S\ref{sec:formulation}).
+\item An exact structural analysis of the constrained landscape that
+      \textbf{refutes our own motivating hypothesis}: indirect paths are
+      essentially never \emph{required}; the difficulty is choosing among
+      improving moves (\S\ref{sec:landscape}).
+\item A controlled comparison in which a PPO policy attains
+      \ppoScoreTauZeroOne{} normalised score at \ppoQueriesTauZeroOne{} queries
+      per campaign, against \bestBaselineScore{} at \bestBaselineQueries{}
+      queries for the best baseline, with the training cost reported openly
+      and an explicit break-even analysis (\S\ref{sec:results}).
+\item The negative result that policy-guided \emph{greedy} screening degrades
+      the policy, which isolates \emph{why} the policy wins
+      (\S\ref{sec:probe}).
+\end{enumerate}
+
+% ============================================================ formulation
+\section{Problem formulation}
+\label{sec:formulation}
+
+\subsection{In what sense is this sequential?}
+
+This deserves a direct answer, because the proposal stage of this project is
+where we got it wrong. Epistasis --- a substitution's effect depending on the
+rest of the sequence --- is \emph{not} by itself a reason for sequential
+decision making. If any variant can be proposed directly, an epistatic
+landscape is just a hard function to optimise, not a sequential problem.
+
+What makes it sequential is that a design must be \emph{carried forward as a
+physical construct}. We model this with two operations:
+
+\begin{itemize}[leftmargin=1.2em,itemsep=0.15em,topsep=0.2em]
+\item \textbf{Probe.} Measure a neighbouring variant without adopting it. Costs
+      one oracle query. No risk. This is small-scale screening.
+\item \textbf{Commit.} Apply one substitution and carry the result forward as
+      the new current variant. If the result has fitness below the viability
+      threshold $\tau$, or was never measured, the lineage dies and the episode
+      ends in failure.
+\end{itemize}
+
+A commit is irreversible within an episode, and the variants still reachable
+afterwards depend on which commit was made. That is the sequential structure.
+It is not hypothetical: at $\tau = 0.5$, only $5{,}819$ of the $\nMeasured$
+measured variants are reachable from the wild type at all.
+
+\subsection{Markov decision process}
+
+\textbf{State.} $s_t = \bigl(h(x_t),\ (H-t)/H,\ \log_{10} f(x_t),\
+\log_{10} f^{\text{best}}_t\bigr)$, where $x_t$ is the current variant,
+$h(\cdot)$ its representation (one-hot over the four sites, $4 \times 20 = 80$
+dimensions, or frozen ESM-2 embeddings in an ablation), $H - t$ the remaining
+budget, and $f^{\text{best}}_t$ the best fitness held so far. Fitness is
+log-scaled because the raw values are extremely skewed (median $0.003$,
+maximum $8.76$, wild type $1.0$).
+
+\textbf{Actions.} $4 \times 19 = 76$ substitutions, plus \textsc{stop}; 77 in
+total. Repeated changes at a site, including reversions, are allowed, so
+indirect routes remain representable.
+
+\textbf{Transitions.} Deterministic. The episode ends at horizon $H = \horizon$,
+on \textsc{stop}, or on a viability violation.
+
+\textbf{Objective.} Maximise terminal fitness subject to viability at every
+step:
+\[
+\max_{\pi}\ \mathbb{E}_{\pi}\bigl[f(x_T)\bigr]
+\quad \text{s.t.} \quad f(x_t) \ge \tau,\ \ t = 0,\dots,T .
+\]
+
+\textbf{Reward.} We use dense fitness-improvement shaping with a failure
+penalty,
+\[
+r_t = \log_{10} f(x_{t+1}) - \log_{10} f(x_t)
+      \;-\; \lambda\,\mathbf{1}\bigl[f(x_{t+1}) < \tau\bigr],
+\]
+which telescopes to terminal minus initial log-fitness on viable trajectories
+under undiscounted returns. The penalty is a soft treatment of what is formally
+a constrained MDP \citep{altman1999cmdp}; we do not claim feasibility
+guarantees of the kind a Lagrangian or trust-region method targets
+\citep{achiam2017cpo,garcia2015safe}, and we report violation rates explicitly
+rather than assuming they vanish. We compare dense against terminal-only
+rewards, and $\lambda$ against $\lambda = 0$, in \S\ref{sec:ablations}.
+
+\textbf{No action masking.} The agent is \emph{not} told which substitutions
+are viable. Computing that mask would require measuring all 76 neighbours ---
+exactly the cost the policy is supposed to avoid. Learning which substitutions
+survive is part of the problem. We do evaluate a ground-truth-masked agent, but
+only as an upper bound (\S\ref{sec:ablations}).
+
+\subsection{A distribution of tasks, not one instance}
+
+Starting every episode from the wild type would make this a single search
+instance, where a learned policy has nothing to amortise over and
+``reinforcement learning'' is an expensive way to run one search. We therefore
+define a distribution of start states,
+\[
+\mathcal{S} = \{\, x : x \text{ measured},\ 0.5 \le f(x) \le 1.0 \,\},
+\]
+\[
+|\mathcal{S}| = \nPool ,
+\]
+``functional, but no better than wild type'' --- the realistic starting point
+for an engineering campaign. $\mathcal{S}$ is split 70/30 into disjoint
+training (\nTrain) and test (\nTest) sets with a fixed seed. Policies are
+trained on training starts and evaluated on held-out test starts. All reported
+numbers use a fixed random subsample of \nEvalStarts{} test starts.
+
+\subsection{Scoring}
+
+Because the landscape is enumerable we compute, by breadth-first search over
+the viable subgraph, the exact optimum reachable from each start,
+\begin{multline*}
+f^\ast(s,\tau,H) = \max\{\, f(x) : x \text{ reachable}\\
+\text{from } s \text{ by a viable path of length} \le H \,\},
+\end{multline*}
+and report the normalised score
+\[
+\mathrm{score}(s) = \frac{F_{\text{best}}(s) - f(s)}{f^\ast(s,\tau,H) - f(s)}
+  \in [0,1],
+\]
+where $F_{\text{best}}$ is the best viable fitness the method actually reached.
+A score of 1 means the method did as well as anything could have from that
+start. Normalising this way lets starts of very different quality be averaged,
+and --- unlike regret against the global optimum --- it never penalises a
+method for an optimum that was genuinely out of reach.
+
+\subsection{Query accounting}
+
+One oracle query is one evaluation of $f$ on a variant not already in the
+run's cache. Probes and commits both count. Each evaluation episode is an
+independent campaign with a \emph{fresh} cache, so ``queries per campaign'' is
+directly comparable across methods. Training queries are counted separately,
+at the level of unique variants ever measured, and are never folded into the
+deployment figure.
+
+% ============================================================ related work
+\section{Related work}
+
+\paragraph{Model-guided sequence design.} Most work optimises a learned fitness
+surrogate and proposes batches of sequences: CbAS reweights a generative model
+towards high predicted fitness \citep{brookes2019cbas}; AdaLead performs
+adaptive greedy rollouts from an elite set \citep{sinai2020adalead}; GFlowNets
+sample proportionally to reward to obtain diverse candidates
+\citep{jain2022gflownet}; Proximal Exploration penalises distance from
+experimentally supported sequences to curb surrogate exploitation
+\citep{ren2022proximal}. All of these propose \emph{sequences}. None of them
+constrains the intermediates of a lineage, which is the structure we study.
+
+\paragraph{RL for sequence design.} DyNA-PPO \citep{angermueller2020dynappo} is
+the closest antecedent: PPO over a token-level MDP, with model-based rollouts
+against an ensemble surrogate to reduce oracle calls. Its MDP constructs a
+sequence position by position within one episode, so intermediate states are
+\emph{partial} sequences, which are never assayed and have no viability. Our
+MDP mutates \emph{complete, assayable} proteins, so every intermediate has a
+measured fitness and must satisfy a constraint. We also deliberately use the
+experimental oracle directly rather than a surrogate, to keep the comparison
+free of surrogate-exploitation artefacts; \S\ref{sec:limitations} discusses
+what that costs us.
+
+\paragraph{Constrained and safe RL.} Our viability requirement is a per-step
+state constraint, i.e.\ a constrained MDP \citep{altman1999cmdp}. We use the
+simplest treatment --- a penalty plus episode termination --- which is known not
+to guarantee feasibility \citep{garcia2015safe}. Methods such as CPO
+\citep{achiam2017cpo} enforce constraints during learning; the fact that our
+learned policies end up with failure rates near $0.002$ without such machinery
+is an empirical observation about this landscape, not a general claim.
+
+\paragraph{Fitness landscapes and path accessibility.} \citet{weinreich2006}
+showed that few mutational trajectories to a fitter protein are monotonically
+accessible, and \citet{wu2016} argued that indirect paths broaden
+accessibility on exactly the GB1 landscape we use. Our exact analysis
+(\S\ref{sec:landscape}) is consistent with both as statements about
+\emph{evolutionary} dynamics under selection, but shows that under a fixed
+viability floor and an eight-substitution budget, indirect paths are not
+\emph{required} for an \emph{optimiser} that may choose any improving move.
+
+\paragraph{RL methodology.} We use PPO \citep{schulman2017ppo} with GAE
+\citep{schulman2016gae} and the implementation details catalogued by
+\citet{engstrom2020implementation}. Following \citet{henderson2018deeprl} and
+\citet{agarwal2021statistical}, we report five seeds with standard errors and
+treat the seed as the unit of replication.
+
+% ============================================================ landscape
+\section{What exact enumeration says about the landscape}
+\label{sec:landscape}
+
+Before running any agent we characterised the constrained landscape exactly.
+Table~\ref{tab:landscape} and Figure~\ref{fig:landscape} summarise it.
+
+\input{generated/table_landscape_wrapped}
+
+\paragraph{The constraint bites, but not by blocking the optimum.} Raising
+$\tau$ from $0.01$ to $0.5$ shrinks the viable set from $34{,}545$ to $5{,}822$
+variants and the mean viable out-degree from about 55 to about 22 of 76
+(Figure~\ref{fig:landscape}a). Yet the global optimum \globalBestVariant{}
+($f = \globalBest$) stays reachable from the wild type within four
+substitutions at every threshold we tested.
+
+\paragraph{Indirect paths are not required --- our hypothesis was wrong.} We
+computed, for each start, the best fitness attainable by a path that never
+\emph{decreases} fitness, and compared it to the best attainable by any viable
+path. The two agree for 98--100\% of viable starts at every threshold. A
+temporary loss of fitness is essentially never necessary to reach the best
+variant available. This directly contradicts the hypothesis in our proposal,
+which predicted that constraint strength would create a regime where only
+indirect paths succeed. We report it as a finding rather than quietly
+re-scoping: exact enumeration is precisely the tool that can settle such a
+question, and here it settled it against us.
+
+\paragraph{The real difficulty: choosing among improving moves.} Strict
+best-improvement hill climbing nevertheless fails. From the wild type it stalls
+at \greedyWTVariant{} ($f = \greedyWTFitness$) against a reachable optimum of
+\globalBest. Across held-out starts it ends below the reachable optimum
+\greedyStallFrac\% of the time, with on average \greedyImprovingMoves{}
+distinct improving moves available at the first step
+(Figure~\ref{fig:landscape}b). The landscape is strongly epistatic --- the
+median substitution's effect has a standard deviation of \epistasisSD{} in
+$\log_{10}$ fitness across backgrounds, and the median substitution flips sign
+in \epistasisSignFlip\% of backgrounds (Figure~\ref{fig:landscape}c), which is
+consistent with the pervasive pairwise epistasis \citet{olson2014} measured
+across this same protein domain --- so the locally steepest move is frequently
+the wrong one. This, rather than the need for a temporary loss, is what a
+planner has to get right, and it is what we test from here on.
+
+A caveat that only became clear once we looked at the learned behaviour: ``not
+required'' is not the same as ``not used''. The policy we train turns out to
+take temporarily deleterious routes in over 90\% of its trajectories even
+though monotone ones are available, because the detours are shorter.
+Section~\ref{sec:indirect} takes that up; the point here is only that the
+landscape does not \emph{force} them.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{../figures/fig3_landscape.pdf}
+\caption{Exact structure of the viability-constrained GB1 landscape.
+(a)~Raising the viability threshold sharply shrinks the feasible space.
+(b)~Greedy hill climbing stalls well below the exactly computed reachable
+optimum from most held-out starts. (c)~Substitution effects vary widely with
+sequence background, so the steepest local move is often not on the path to the
+optimum.}
+\label{fig:landscape}
+\end{figure*}
+
+% ============================================================ methods
+\section{Methods}
+\label{sec:methods}
+
+\subsection{PPO agent}
+
+A two-layer MLP ($256$ units, $\tanh$) with separate policy and value heads,
+orthogonal initialisation with gain $0.01$ on the policy head, GAE
+($\lambda = 0.95$), $\gamma = 1$ (the horizon is finite, so no discounting is
+needed), per-minibatch advantage normalisation, gradient-norm clipping at
+$0.5$, and linear learning-rate annealing --- the standard recipe
+\citep{schulman2017ppo,engstrom2020implementation}. Training runs 64 parallel
+lineages with 32-step rollouts, 4 epochs and 4 minibatches per update. At
+deployment the policy acts greedily (\texttt{argmax}) and commits directly, so
+it spends at most $H = \horizon$ oracle queries per campaign.
+
+\subsection{Baselines}
+
+All baselines use the same environment, horizon, threshold and accounting, and
+all are given a per-campaign query budget $B$ that they may spend on probes and
+commits.
+
+\begin{itemize}[leftmargin=1.2em,itemsep=0.15em,topsep=0.2em]
+\item \textbf{Random walk.} Commit a uniformly random substitution without
+      probing. Cheapest and riskiest.
+\item \textbf{Random screening.} Probe $k$ random neighbours per step, commit
+      to the best viable one.
+\item \textbf{Greedy hill climbing.} Probe \emph{all} 76 neighbours, commit to
+      the best strict improvement, stop at a local optimum. Because it pays to
+      look at everything, it never kills a lineage.
+\item \textbf{Greedy with restarts.} Probe $k$ neighbours and step to a
+      \emph{uniformly chosen} improving one, restarting until the budget is
+      spent --- so that restarts explore genuinely different paths.
+\item \textbf{Simulated annealing with restarts.} Probe one random neighbour
+      per proposal, accept by the Metropolis rule on log-fitness, at most $H$
+      accepted moves per chain, geometric cooling from $0.3$ to $0.01$.
+\item \textbf{AdaLead-style adaptive greedy} \citep{sinai2020adalead}. Keep
+      sequences within a relative margin $\kappa = 0.05$ of the best seen, roll
+      each out by random mutation while it keeps improving, and recurse on the
+      elite children.
+\end{itemize}
+
+\paragraph{What we changed in AdaLead, and why.} We reimplemented AdaLead from
+the paper rather than using the FLEXS code, because the FLEXS interface
+proposes batches against a landscape \emph{model} and has no notion of a
+viability-constrained lineage. Three deviations were forced by our setting and
+are applied to every method equally: mutations are restricted to the four
+mutable sites; recombination is dropped, since a lineage is one sequence rather
+than a population of crossover parents; and a rollout may not exceed the
+horizon in substitutions, with the winning lineage replayed through the
+environment so that its trajectory obeys the same commit rules as everyone
+else's. These changes make AdaLead weaker than it is in its native batch
+setting; we note that explicitly rather than claim to have beaten the published
+method.
+
+\paragraph{A fairness fix worth recording.} Our first implementation of the
+restart driver reserved $H$ queries for the commit phase. Because the winning
+lineage has already been probed, those commits are cache hits and cost nothing,
+so the reservation silently prevented annealing and AdaLead from acting at all
+at the smallest budgets. We found this while inspecting per-budget query usage,
+removed the reservation, and re-ran. The effect was to make the baselines
+\emph{stronger} at exactly the budgets where our method wins.
+
+% ============================================================ protocol
+\section{Experimental protocol}
+
+\paragraph{Correctness checks.} Seventeen assertions
+(\texttt{tests/test\_env\_equivalence.py}) run before any experiment: that the
+variant encoding round-trips; that every one of the 76 neighbours is Hamming
+distance 1 and distinct; that the fast vectorised training environment
+reproduces the reference environment's rewards and termination step for step on
+random action sequences; that a sub-threshold or unmeasured commit terminates
+the episode as a penalised failure; that probes and commits are charged
+correctly and repeats are free; that the stored per-start optima match a fresh
+BFS and never exceed the global optimum; and that the train and test start sets
+are disjoint. All pass.
+
+One of these was worth the trouble of writing. Our first version of the
+unmeasured-commit check started from the wild type, which turns out to have all
+76 of its neighbours measured, so the assertion never executed and the suite
+reported a pass it had not earned. The check now searches for a viable variant
+that genuinely has an unmeasured neighbour, and asserts that such a variant
+exists before using it.
+
+\paragraph{Hyper-parameters.} Selected by a two-stage grid search
+(\nTuningConfigs{} configurations, \nTuningTrials{} trials in total) at a single
+predefined threshold $\tau = 0.1$, scored on 200 \emph{validation} starts held
+out of the \emph{training} split --- the test split was never touched during
+tuning. Stage~1 swept training steps $\{3\!\times\!10^5, 10^6\}$, entropy
+coefficient $\{0.003, 0.01, 0.03\}$, learning rate $\{10^{-4}, 3\!\times\!10^{-4}\}$
+and failure penalty $\{1, 3\}$ over 2 seeds. Its winner sat on the edge of the
+grid in both training steps and entropy, so stage~2 refined to
+$\{10^6, 2\!\times\!10^6\}$ steps and entropy $\{0.03, 0.06\}$ over 3 seeds.
+The selected configuration --- $2\!\times\!10^6$ steps, entropy $0.06$,
+learning rate $3\!\times\!10^{-4}$, $\lambda = 1$ --- scored
+$0.993 \pm 0.003$ on validation. Entropy $0.03$ and $0.06$ tied at
+$2\!\times\!10^6$ steps; we broke the tie towards $0.06$ because it was
+markedly more stable at the shorter $10^6$-step budget ($0.985$ vs $0.903$).
+This configuration was then \textbf{frozen} and reused unchanged for every
+threshold, seed and ablation. Architecture, rollout shape, $\gamma$,
+GAE $\lambda$, clip range and gradient clipping were fixed a priori at standard
+PPO values and never tuned. The horizon $H = \horizon$ (twice the maximum
+Hamming distance, so indirect routes remain representable) and the start-pool
+bounds $[0.5, 1.0]$ were likewise fixed before any results were seen.
+
+\paragraph{Statistics.} Five seeds per configuration. Within a seed we average
+over the \nEvalStarts{} evaluation episodes; across seeds we report the mean and
+standard error, treating the seed as the unit of replication
+\citep{henderson2018deeprl}. The main comparison comprises \nEpisodes{}
+episodes.
+
+% ============================================================ results
+\section{Results}
+\label{sec:results}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{../figures/fig1_query_efficiency.pdf}
+\caption{Normalised score against oracle measurements per design campaign, at
+four viability thresholds. Baselines are swept over per-campaign query budgets
+$B \in \{4,\dots,1024\}$; the PPO policy is a single point because it commits
+directly and therefore spends at most $H = \horizon$ queries. Error bars are
+standard errors over 5 seeds. The dashed line sweeps the policy-guided
+screening hybrid over probe widths $k = 1 \dots 76$: past the two narrowest
+widths it moves \emph{down and to the right}, i.e.\ screening makes the policy
+both costlier and worse (\S\ref{sec:probe}).}
+\label{fig:main}
+\end{figure*}
+
+\input{generated/table_budget_wrapped}
+
+\subsection{Query efficiency}
+
+Figure~\ref{fig:main} and Table~\ref{tab:budget} give the main comparison. At
+$\tau = 0.1$ the PPO policy attains a normalised score of
+\ppoScoreTauZeroOne{} using \ppoQueriesTauZeroOne{} measurements per campaign,
+and reaches the global optimum of the landscape from
+\ppoGlobalTauZeroOne\% of held-out starts. The best baseline,
+\bestBaselineName{}, reaches \bestBaselineScore{} with \bestBaselineQueries{}
+measurements. No baseline at any budget we tested matches the policy, and the
+policy uses roughly \ppoSpeedup$\times$ fewer measurements than the baseline it
+beats.
+
+The shape of the baseline curves is as expected: screening methods improve
+steadily with budget, blind random walk dies almost immediately (failure rate
+above $0.99$, since a random substitution from a viable variant is usually
+lethal), and plain greedy hill climbing \emph{saturates} --- past about 270
+queries it has probed its whole neighbourhood, found no improvement, and stops.
+That plateau is the local-optimum trap of \S\ref{sec:landscape} made visible.
+
+\input{generated/table_main_wrapped}
+
+\subsection{The constraint binds on us, not on the baselines}
+\label{sec:binding}
+
+Table~\ref{tab:main} shows the policy ahead at all four thresholds, but the
+\emph{way} the numbers move across $\tau$ was not what we expected, and it is
+worth reporting precisely.
+
+The screening baselines are almost completely insensitive to the viability
+threshold. AdaLead's episodes are not merely similar across thresholds, they
+are \emph{bit-identical}: at a per-campaign budget of 1024, all 300 held-out
+campaigns return exactly the same best fitness at $\tau = 0.01$ as at
+$\tau = 0.5$. Greedy hill climbing, greedy with restarts and random screening
+behave the same way, changing only in the third decimal place and only at
+$\tau = 0.5$.
+
+The reason is structural, and it follows directly from
+\S\ref{sec:landscape}. Those methods only ever move to a variant that is
+\emph{better} than the one they are standing on, and every start has
+$f \ge 0.5$. A monotone searcher therefore never visits a variant below $0.5$,
+so a floor at $0.5$ or anywhere beneath it is never actually reached. Since
+monotone paths suffice to reach the optimum on this landscape, a monotone
+searcher simply never feels the constraint. Only the methods that can
+\emph{descend} feel it: simulated annealing's individual trajectories do change
+(256 of 300 differ between the extreme thresholds), though its aggregate score
+barely moves and in fact improves slightly under a tighter floor, which stops
+it wandering too far down; and the random walk, which dies either way.
+
+The learned policy is the one method the constraint genuinely acts on, because
+it is the only one that commits \emph{without looking first}. Its score falls
+from a perfect $1.000$ at $\tau = 0.01$ to $0.984$ at $\tau = 0.5$, and its
+failure rate --- committing to a variant that turns out to be non-viable ---
+rises from $0.000$ to $0.011$ as the viable corridor narrows from about 55 to
+about 22 of 76 moves. That is the trade the policy is making: it buys a
+$155\times$ reduction in measurements by accepting a small probability of
+killing the lineage, and that probability is what the threshold controls.
+
+We therefore do not claim the $\tau$ sweep as a test of ``methods under weak
+and strong constraints''. On this landscape it is better described as a test of
+\emph{how much risk a blind-committing policy can absorb}, and the honest
+reading of Table~\ref{tab:main} is that the policy's margin shrinks from
+$+0.053$ to $+0.034$ because the policy gets worse, not because the baselines
+get better.
+
+\subsection{Policy-guided screening makes things worse}
+\label{sec:probe}
+
+\input{generated/table_probe_wrapped}
+
+The obvious way to spend a larger budget with a trained policy is to probe its
+top-$k$ actions and commit to the best viable one. Table~\ref{tab:probe} shows
+this \emph{hurts}. Very narrow screening is neutral --- at $k \le 2$ the score
+is indistinguishable from the policy's own \ppoScoreTauZeroOne{}, because the
+policy's top two actions are almost always the move it would have made anyway.
+Beyond that the score falls away sharply, to \probeWorstScore{} at
+$k = \probeWorstK$, while the cost rises by a factor of about fifty. The
+decline is not strictly monotone --- $k = 16$ and $k = 32$ recover slightly on
+$k = 8$, by about one standard error --- but no screening width recovers the
+policy's own performance, and every width above $k = 2$ is both more expensive
+and worse.
+
+This is the most informative negative result in the study, because it isolates
+the mechanism. Committing to the best \emph{probed} neighbour is a greedy
+selection rule. The policy's advantage is precisely that it does \emph{not}
+move to the locally steepest improvement; it moves to the one that leads
+somewhere. Bolting greedy selection on top overwrites the policy's choice with
+the greedy choice, and the agent inherits greedy's local optima. A hybrid that
+helped would have suggested the policy was merely a good proposal
+distribution; that it hurts shows the policy's value is in the \emph{ordering}
+decision itself.
+
+\subsection{Training cost and amortisation}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{../figures/fig2_amortisation.pdf}
+\caption{(a)~Held-out score against the number of unique variants measured
+during training; labels give the environment-step budget. (b)~Cumulative oracle
+cost against the number of design campaigns. The policy's up-front training
+cost is repaid after about eighteen campaigns, after which it is cheaper
+\emph{and} better.}
+\label{fig:amort}
+\end{figure*}
+
+A policy is only honestly cheaper if its training cost is counted.
+Figure~\ref{fig:amort}a shows held-out score against the number of unique
+variants measured during training. Performance rises steeply and saturates:
+\stepsToNinety{} environment steps, corresponding to about
+\queriesToNinety{} unique measured variants, already reach a score of
+$0.90$, and $10^6$ steps reach $0.996$. Notably, the number of \emph{unique} variants measured is almost flat
+across training budgets (roughly 16--18k, about 12\% of the measured
+landscape): most additional environment steps revisit variants already in the
+cache, so longer training buys better credit assignment rather than more data.
+
+Figure~\ref{fig:amort}b turns this into a break-even analysis. PPO costs
+$\trainQueries + n \times \ppoQueriesTauZeroOne$ measurements for $n$ campaigns;
+the best baseline costs $n \times \bestBaselineQueries$ and still scores lower.
+The crossover is at about eighteen campaigns. For a one-off design problem,
+training a policy is not worth it --- and we say so. For a programme that will
+run many campaigns on the same protein family, it is worth it by a wide margin.
+
+\subsection{Threshold transfer}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{../figures/fig5_transfer.pdf}
+\caption{Policies trained at one viability threshold, evaluated at another.
+Rows are the training threshold, columns the evaluation threshold.}
+\label{fig:transfer}
+\end{figure}
+
+Figure~\ref{fig:transfer} trains at one threshold and evaluates at another. The
+pattern distinguishes two things the policy might have learned. Policies
+trained at a \emph{strict} threshold transfer well to looser ones: having
+learned a route that stays above a high floor, they remain valid when the floor
+drops. The reverse is weaker --- a policy trained at $\tau = 0.01$ has never
+been punished for passing through mediocre variants and takes routes that
+become lethal at $\tau = 0.5$. The constraint is therefore part of what is
+learned, not merely a filter on a threshold-independent route.
+
+\subsection{Ablations}
+\label{sec:ablations}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{../figures/fig4_ablations.pdf}
+\caption{Ablations at $\tau = 0.1$, five seeds. (a)~Normalised score on
+held-out starts (filled) and training starts (hollow); the small gap between
+them is the generalisation gap, and the axis is zoomed because every
+configuration lands between $0.96$ and $1.00$. (b)~Failure rate, where the
+configurations actually separate: removing the failure penalty leaves the score
+untouched but destroys the lineage in 95\% of campaigns.}
+\label{fig:ablations}
+\end{figure*}
+
+\input{generated/table_ablations_wrapped}
+
+Table~\ref{tab:ablations} and Figure~\ref{fig:ablations} report the ablations.
+Four points are worth drawing out, and the second one surprised us.
+
+\textbf{Dense shaping matters.} Replacing it with a terminal-only reward drops
+the score to \ablTerminal{} and, more tellingly, drops the rate of reaching the
+global optimum from \ppoGlobalTauZeroOne\% to $81\%$ while inflating the
+spread across seeds by two orders of magnitude (s.e.\ $0.034$ against
+$0.000$). With a horizon of 8, 77 actions and a heavy-tailed terminal signal,
+on-policy credit assignment becomes unreliable --- the classic motivation for
+shaping \citep{sutton2018rl}.
+
+\textbf{The failure penalty does not buy fitness; it buys survival.} This is
+the result we got wrong in advance. Removing the penalty barely moves the
+score (\ablNoPenalty{} against \ablOnehotDense{}) --- but the failure rate
+explodes from $0.002$ to $\mathbf{0.95}$. The agent still learns to route to
+the optimum, measures it, and \emph{then} kills the lineage, because without a
+penalty it never learns to use \textsc{stop}. Our score metric does not punish
+this, and defensibly so: the variant \emph{was} constructed and measured
+before the lineage died, so it is a real discovery. But a method that destroys
+its construct 95\% of the time is not one you would run in a laboratory. This
+is the clearest illustration in our study of why failed trajectories must be
+reported separately from discoveries rather than folded into a single number,
+and we would not have seen it from the headline metric alone.
+
+\textbf{The ground-truth viability mask is an upper bound, not a competitor.}
+It reaches \ablMasked{}, essentially a perfect score with zero failures. But
+computing that mask honestly costs 76 queries per state, about 600 per
+campaign --- two orders of magnitude more than the unmasked policy spends. It
+measures what perfect viability information would be worth, and the answer is:
+it closes the remaining $0.3\%$.
+
+\textbf{Frozen ESM-2 embeddings do not help here, and we can say why.}
+Replacing the 80-dimensional one-hot state with 128 PCA components of
+per-residue ESM-2 \citep{lin2023esm2} hidden states gives \ablEsmTwo{} against
+\ablOnehotDense{} --- indistinguishable. Rather than leave that as a bare
+negative, we probed the representations directly
+(Table~\ref{tab:representation}): fitting ridge regression to predict
+log-fitness on \probeNTest{} held-out variants, ESM-2 features reach Spearman
+\probeEsmTwoSpearman{}, better than an additive one-hot model
+(\probeOnehotSpearman{}) but far behind one-hot with explicit pairwise
+interaction terms (\probeOnehotPairSpearman{}). So the pretrained features do
+carry epistatic information the additive model lacks --- they are not useless
+--- but a two-layer MLP over one-hot can represent those same interactions
+itself, and does so better. With four mutable sites, one-hot is a complete,
+lossless description of the state, and a pretrained encoder has nothing left to
+contribute. We would expect this to invert on a design space too large to
+enumerate, which is precisely the regime this testbed was chosen to exclude.
+
+\input{generated/table_representation_wrapped}
+
+\subsection{The policy uses indirect paths even though it never has to}
+\label{sec:indirect}
+
+Section~\ref{sec:landscape} established that monotonically improving viable
+paths reach the optimum from essentially every start, so a temporary loss of
+fitness is never \emph{necessary}. We expected the learned policy to reflect
+that and climb monotonically. It does the opposite.
+
+At $\tau = 0.1$, \policyDecreaseFrac\% of the policy's trajectories accept at
+least one step that \emph{lowers} fitness --- \policyNDecreases{} such steps per
+trajectory on average, with the worst single step cutting fitness to
+\policyDipFold$\times$ its previous value --- and \policyReversionFrac\% change
+a site and later change it back. A typical route looks like
+\texttt{LNCM}\,(0.58) $\to$ \texttt{LNCA}\,(5.74) $\to$ \texttt{LDCA}\,(4.16)
+$\to$ \texttt{LECA}\,(2.53) $\to$ \texttt{LWCA}\,(7.23) $\to \dots \to$
+\texttt{FWAA}\,(8.76): a jump, a descent through a valley, then a climb out
+the other side.
+
+Why take a detour that is not required? Two reasons, and they reinforce each
+other. First, the policy has no incentive not to: with undiscounted returns the
+dense shaping reward telescopes to terminal minus initial log-fitness, so the
+shape of the interior of a viable trajectory is literally free. Second, the
+detour is \emph{shorter}. The direct route to \policyModalTarget{} fixes the
+four sites one at a time, and because the landscape is strongly epistatic the
+partially-converted intermediates are often poor --- residues that are
+excellent together are mediocre apart. The monotone route exists, but it goes
+around; the policy goes through, in \policySteps{} substitutions on average
+against a horizon of \horizon.
+
+The viability floor is what makes this costly, and the effect is visible in
+exactly the way the model predicts. As $\tau$ rises from $0.01$ to $0.5$, the
+valleys the policy would like to cross start dropping below the floor, and it
+compensates by backtracking: the fraction of trajectories containing a
+reversion climbs from \revertTauZeroZeroOne\% to \revertTauZeroFive\%, roughly
+tripling, while the fraction that fail rises from \failTauZeroZeroOne\% to
+\failTauZeroFive\%.
+
+This is the proposal's hypothesis arriving by a different route than we
+predicted. We claimed indirect paths would be \emph{necessary}; exact
+enumeration says they are not. But they are what the learned solution actually
+uses, and the viability constraint bites precisely because it obstructs them.
+A method that is structurally incapable of descending --- every screening
+baseline here --- cannot discover these routes at all, which is the mechanism
+behind the gap in Figure~\ref{fig:main}.
+
+\subsection{The policy routes to a single target}
+
+One further property keeps the headline number in proportion. Across 300
+held-out starts the policy follows 300 distinct routes, but terminates at only
+\policyDistinctTargets{} distinct variants, and \policyModalShare\% of runs end
+at \policyModalTarget{} --- the global optimum. It also learned to stop:
+\policyStopFrac\% of episodes end with the \textsc{stop} action rather than by
+exhausting the horizon. What the policy has learned is a \emph{routing} policy
+to one dominant target, not a repertoire of distinct designs. We return to what
+this does and does not license in \S\ref{sec:discussion}.
+
+% ============================================================ discussion
+\section{Discussion: what is good and what is not}
+\label{sec:discussion}
+
+\subsection{What the approach does well}
+
+The gain is real, large, and measured under accounting we tried hard to make
+unfavourable to ourselves: fresh cache per campaign, training queries counted
+and reported, baselines given restarts so they can actually spend a large
+budget, and a fairness bug fixed in the baselines' favour. The comparison is
+against the exactly computed per-start optimum, so a high score cannot be an
+artefact of an easy normalisation. And the mechanism is identified rather than
+asserted: the exact analysis says the task is to choose among improving moves,
+and the screening ablation confirms that a greedy choice among the policy's own
+candidates destroys the advantage.
+
+\subsection{What is weak}
+
+\paragraph{The policy generalises across starts, not across landscapes.} This
+is the most important caveat, and it limits what the headline number means.
+Our held-out set consists of unseen \emph{starting variants} on a landscape the
+agent has partially measured during training (about 12\% of measured
+variants). The policy has effectively learned a routing policy for GB1. Nothing
+here shows it would transfer to a different protein, and we did not test that.
+A fair reading of our result is: \emph{given a fixed landscape on which many
+campaigns will be run, a policy amortises measurement cost extremely well}. It
+is not: \emph{RL solves protein design}.
+
+\paragraph{There is essentially one target, so this is single-goal routing.}
+A consequence of the exact analysis deserves stating plainly: because
+$f^\ast(s,\tau,H)$ equals the global optimum for almost every start in our
+pool, the optimal policy is ``find a viable route to \globalBestVariant{}''.
+What varies across task instances is the \emph{route}, not the goal. That is
+still a genuine sequential planning problem --- the viable route differs with
+the start, and greedy hill climbing fails to find it from most starts --- but it
+is an easier problem than one with many competing optima, and a reader should
+not take our normalised score as evidence about multi-modal landscapes. A
+landscape with several comparable peaks, or a horizon short enough to put the
+global optimum out of reach from some starts, would be a sterner test.
+
+\paragraph{Four mutable sites is a small problem.} $160{,}000$ variants is
+enumerable, which is exactly why we could compute exact optima --- but it also
+means a policy can nearly memorise the landscape. On a realistic design space
+the agent would never see 11\% of it, and the balance between learning and
+search would shift towards search. We chose a domain where we could be certain
+what the right answer was, and we pay for that with limited external validity.
+
+\paragraph{The oracle is a lookup table.} Using measured fitness directly
+avoids surrogate-exploitation artefacts, but it also means our agent never
+faces the dominant failure mode of real model-guided design: optimising a
+learned fitness model into regions where it is wrong \citep{ren2022proximal}.
+The surrogate study we proposed as a stretch goal was not run; it is the single
+most valuable extension of this work.
+
+\paragraph{Only one RL algorithm was carried through.} We planned to add Double
+DQN \citep{mnih2015dqn,vanhasselt2016double} with action masking as a second
+algorithm. PPO
+worked well enough at the week-4 scope review that we spent the remaining
+effort on the exact landscape analysis, the amortisation study and the
+screening ablation instead. That was the right trade for understanding
+\emph{why} the method works, but it means we cannot say whether an off-policy
+method would be more query-efficient during \emph{training} --- which, given
+that training cost is the main weakness, is a real gap.
+
+\paragraph{Seed variance is substantial at smaller budgets.} At $10^6$ steps,
+validation scores across seeds ranged from $0.90$ to $0.99$; only at
+$2 \times 10^6$ did they concentrate ($0.993 \pm 0.003$). A practitioner with a
+tighter compute budget should expect run-to-run variability, and we would not
+trust a single-seed result on this task.
+
+\paragraph{The constraint-strength experiment turned out to be nearly inert.}
+We designed the $\tau$ sweep as the study's main independent variable, and it
+is largely not one: as \S\ref{sec:binding} shows, four of our six baselines are
+mathematically incapable of feeling it, because a monotone searcher starting
+above the floor never reaches it. We only discovered this by noticing that
+AdaLead's episodes were bit-identical across thresholds. A sweep that actually
+varied the difficulty for every method would need either start states
+\emph{below} the threshold band, or a constraint on something other than the
+quantity being maximised --- for instance a separate stability or expression
+measurement, which is what a viability constraint really is in the laboratory.
+Using the same scalar for both the objective and the constraint is the flaw,
+and it is ours, not the data's.
+
+\paragraph{The viability model is a simplification.} Real viability is a noisy,
+assay-specific, continuous property, not a hard threshold on a single measured
+number; and treating the $6.6\%$ of unmeasured variants as lethal is a
+modelling convenience that penalises routes through them. We applied that rule
+identically to every method, but it is not biology.
+
+% ============================================================ limitations
+\section{Future work}
+\label{sec:limitations}
+
+The ordered next steps follow from the weaknesses above. First, replace the
+lookup oracle with a learned surrogate and audit the agent's proposals against
+held-out measurements, with a proximal-exploration penalty
+\citep{ren2022proximal} as the mitigation --- this tests the failure mode our
+current setup excludes by construction. Second, move to a larger combinatorial
+assay from ProteinGym \citep{notin2023proteingym}, where memorising the
+landscape is impossible and a pretrained representation
+\citep{lin2023esm2,biswas2021lown} should finally earn its place. Third, add an
+off-policy learner with action masking to attack training-time query cost
+directly. Fourth, treat the constraint properly as a constrained MDP
+\citep{achiam2017cpo} rather than with a penalty, and report feasibility rather
+than observing it.
+
+% ============================================================ conclusion
+\section{Conclusion}
+
+We modelled protein mutation planning as a sequential decision problem in which
+each intermediate must remain viable, and built an environment in which RL and
+classical search compete under identical horizons, constraints and
+oracle-query accounting. Exact enumeration of the GB1 landscape refuted our
+motivating hypothesis --- indirect, temporarily deleterious paths are almost
+never \emph{required} --- and replaced it with a sharper one: the difficulty is
+choosing among improving moves, because the locally steepest move is often the
+wrong one. On that problem a PPO policy reaches the global optimum from
+\ppoGlobalTauZeroOne\% of held-out starting variants with
+\ppoQueriesTauZeroOne{} measurements per campaign, against \bestBaselineScore{}
+for the best search baseline at \bestBaselineQueries{} measurements, repaying
+its training cost after about eighteen campaigns. That the obvious greedy hybrid
+degrades the policy tells us why: what is being learned is the ordering
+decision, not a proposal distribution. The result is a statement about
+amortising measurement cost on a fixed, enumerable landscape --- a real but
+bounded claim, and we have tried to be precise about its boundary.
+
+% ============================================================ contributions
+\input{contributions}
+
+\section*{Code and data provenance}
+
+All code in the accompanying repository was written by us. Two components are
+reimplementations of published algorithms, documented as such in the source:
+PPO follows \citet{schulman2017ppo} with the implementation details of
+\citet{engstrom2020implementation}; the AdaLead-style baseline reimplements
+\citet{sinai2020adalead} from the paper, with the three deviations listed in
+\S\ref{sec:methods}. We did not use the FLEXS implementation. Third-party
+libraries (NumPy, pandas, SciPy, scikit-learn, PyTorch, Gymnasium, Matplotlib,
+Hugging Face Transformers) are used as libraries. Fitness data is from
+\citet{wu2016} (eLife Supplementary Dataset 1), cross-checked against
+ProteinGym \citep{notin2023proteingym}; ESM-2 weights are from
+\citet{lin2023esm2}.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}

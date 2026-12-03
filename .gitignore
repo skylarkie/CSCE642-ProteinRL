@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+
+# Large or regenerable artefacts live on group storage, not in the repo.
+data/*.npz
+results/*.log
+report/generated/
+report/*.aux
+report/*.bbl
+report/*.blg
+report/*.log
+!report/report.pdf
+report/*.out
+report/*.fdb_latexmk
+report/*.fls
+report/*.synctex.gz
+
+# Raw downloads and model weights (see scripts/download_data.sh)
+data_raw/
+models/
+cache/

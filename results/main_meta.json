@@ -1,0 +1,173 @@
+{
+  "ppo_config": {
+    "total_steps": 2000000,
+    "entropy_coef": 0.06,
+    "lr": 0.0003,
+    "fail_penalty": 1.0
+  },
+  "budgets": [
+    4,
+    8,
+    16,
+    32,
+    64,
+    128,
+    256,
+    512,
+    1024
+  ],
+  "probe_k": [
+    0,
+    1,
+    2,
+    4,
+    8,
+    16,
+    32,
+    76
+  ],
+  "n_eval_starts": 300,
+  "eval_subset_seed": 4242,
+  "cells": [
+    {
+      "threshold": 0.1,
+      "seed": 0,
+      "train_unique_queries": 17630,
+      "train_env_steps": 1998848,
+      "wall_seconds": 111.69068050384521
+    },
+    {
+      "threshold": 0.1,
+      "seed": 2,
+      "train_unique_queries": 18208,
+      "train_env_steps": 1998848,
+      "wall_seconds": 111.79384255409241
+    },
+    {
+      "threshold": 0.1,
+      "seed": 1,
+      "train_unique_queries": 17993,
+      "train_env_steps": 1998848,
+      "wall_seconds": 110.88653087615967
+    },
+    {
+      "threshold": 0.01,
+      "seed": 2,
+      "train_unique_queries": 24442,
+      "train_env_steps": 1998848,
+      "wall_seconds": 112.01457118988037
+    },
+    {
+      "threshold": 0.01,
+      "seed": 4,
+      "train_unique_queries": 24016,
+      "train_env_steps": 1998848,
+      "wall_seconds": 112.34913229942322
+    },
+    {
+      "threshold": 0.01,
+      "seed": 1,
+      "train_unique_queries": 24466,
+      "train_env_steps": 1998848,
+      "wall_seconds": 111.22587537765503
+    },
+    {
+      "threshold": 0.01,
+      "seed": 3,
+      "train_unique_queries": 23702,
+      "train_env_steps": 1998848,
+      "wall_seconds": 111.14622926712036
+    },
+    {
+      "threshold": 0.01,
+      "seed": 0,
+      "train_unique_queries": 23722,
+      "train_env_steps": 1998848,
+      "wall_seconds": 110.72017765045166
+    },
+    {
+      "threshold": 0.1,
+      "seed": 4,
+      "train_unique_queries": 18021,
+      "train_env_steps": 1998848,
+      "wall_seconds": 110.3932237625122
+    },
+    {
+      "threshold": 0.25,
+      "seed": 2,
+      "train_unique_queries": 16262,
+      "train_env_steps": 1998848,
+      "wall_seconds": 109.5856831073761
+    },
+    {
+      "threshold": 0.25,
+      "seed": 1,
+      "train_unique_queries": 15805,
+      "train_env_steps": 1998848,
+      "wall_seconds": 109.7511625289917
+    },
+    {
+      "threshold": 0.1,
+      "seed": 3,
+      "train_unique_queries": 17412,
+      "train_env_steps": 1998848,
+      "wall_seconds": 110.79526495933533
+    },
+    {
+      "threshold": 0.25,
+      "seed": 0,
+      "train_unique_queries": 15902,
+      "train_env_steps": 1998848,
+      "wall_seconds": 110.96939301490784
+    },
+    {
+      "threshold": 0.25,
+      "seed": 4,
+      "train_unique_queries": 16059,
+      "train_env_steps": 1998848,
+      "wall_seconds": 109.91586971282959
+    },
+    {
+      "threshold": 0.25,
+      "seed": 3,
+      "train_unique_queries": 16091,
+      "train_env_steps": 1998848,
+      "wall_seconds": 110.57113599777222
+    },
+    {
+      "threshold": 0.5,
+      "seed": 0,
+      "train_unique_queries": 14845,
+      "train_env_steps": 1998848,
+      "wall_seconds": 109.02674841880798
+    },
+    {
+      "threshold": 0.5,
+      "seed": 2,
+      "train_unique_queries": 15118,
+      "train_env_steps": 1998848,
+      "wall_seconds": 105.0369291305542
+    },
+    {
+      "threshold": 0.5,
+      "seed": 1,
+      "train_unique_queries": 14981,
+      "train_env_steps": 1998848,
+      "wall_seconds": 105.31815028190613
+    },
+    {
+      "threshold": 0.5,
+      "seed": 4,
+      "train_unique_queries": 15161,
+      "train_env_steps": 1998848,
+      "wall_seconds": 105.1528868675232
+    },
+    {
+      "threshold": 0.5,
+      "seed": 3,
+      "train_unique_queries": 14863,
+      "train_env_steps": 1998848,
+      "wall_seconds": 105.99931621551514
+    }
+  ]
+}
